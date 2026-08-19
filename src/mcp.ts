@@ -108,7 +108,7 @@ export const tools: ToolDefinition[] = [
       ...sourceOrDocument,
       properties: {
         ...sourceOrDocument.properties,
-        context: { description: "Optional JSON value used for witness path verification" },
+        context: { type: "object", description: "Optional JSON value used for witness path verification" },
       },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -121,7 +121,7 @@ export const tools: ToolDefinition[] = [
       ...sourceOrDocument,
       properties: {
         ...sourceOrDocument.properties,
-        context: { description: "Optional JSON value used for witness path verification" },
+        context: { type: "object", description: "Optional JSON value used for witness path verification" },
         mode: { enum: ["all", "category", "morphisms", "functors", "proof"], default: "all" },
       },
     },
@@ -135,7 +135,7 @@ export const tools: ToolDefinition[] = [
       ...sourceOrDocument,
       properties: {
         ...sourceOrDocument.properties,
-        context: { description: "Optional JSON evidence context; omission produces a symbolic certificate" },
+        context: { type: "object", description: "Optional JSON evidence context; omission produces a symbolic certificate" },
       },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -148,7 +148,7 @@ export const tools: ToolDefinition[] = [
       ...sourceOrDocument,
       properties: {
         ...sourceOrDocument.properties,
-        context: { description: "JSON evidence context" },
+        context: { type: "object", description: "JSON evidence context" },
         certificate: { type: "object", description: "FTS proof certificate to verify" },
       },
       required: ["context", "certificate"],
@@ -163,7 +163,7 @@ export const tools: ToolDefinition[] = [
       ...sourceOrDocument,
       properties: {
         ...sourceOrDocument.properties,
-        context: { description: "Optional JSON value used for witness path verification" },
+        context: { type: "object", description: "Optional JSON value used for witness path verification" },
         viz: { enum: ["all", "category", "morphisms", "functors", "proof"], default: "all" },
       },
     },
@@ -226,8 +226,20 @@ export function handleRequest(request: JsonRpcRequest): Record<string, unknown> 
   }
 }
 
+function parsedContext(value: unknown): unknown {
+  if (typeof value !== "string") return value
+  const text = value.trim()
+  if (!text.startsWith("{") && !text.startsWith("[")) return value
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    return value
+  }
+}
+
 function callTool(name: string, args: Record<string, unknown>): Record<string, unknown> {
   try {
+    const context = parsedContext(args.context)
     const document = (): FtsDocument => {
       if (typeof args.source === "string") return compile(args.source)
       if (args.document !== undefined) return normalizeDocument(args.document)
@@ -255,25 +267,25 @@ function callTool(name: string, args: Record<string, unknown>): Record<string, u
         result = { execution: { utility: args.utility, result: executeUtility(assertValid(document()), args.utility, args.input) } }
         break
       case "fts_prove":
-        result = { proof: prove(document(), args.context) }
+        result = { proof: prove(document(), context) }
         break
       case "fts_visualize": {
         const doc = document()
-        const proof = doc.proposition === null ? null : prove(doc, args.context)
+        const proof = doc.proposition === null ? null : prove(doc, context)
         result = { viz: visualize(doc, proof, toMode(args.mode)) }
         break
       }
       case "fts_certify":
-        result = { certificate: certify(document(), args.context) }
+        result = { certificate: certify(document(), context) }
         break
       case "fts_verify":
         if (!isRecord(args.certificate)) throw new Error("certificate must be an object")
-        result = { verification: assertVerified(document(), args.certificate as unknown as FtsProofCertificate, args.context) }
+        result = { verification: assertVerified(document(), args.certificate as unknown as FtsProofCertificate, context) }
         break
       case "fts_pipeline":
         result = pipeline({
           ...(typeof args.source === "string" ? { source: args.source } : { document: document() }),
-          context: args.context,
+          context,
           viz: toMode(args.viz),
         })
         break
